@@ -303,16 +303,13 @@ class ZenohBridge:
         self._mqtt_client.on_disconnect = self._mqtt_on_disconnect
         self._mqtt_client.on_message = self._mqtt_on_message
 
-        try:
-            self._mqtt_client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
-            self._mqtt_client.loop_start()
-            self.logger.info(
-                "MQTT outbound bridge connecting to %s:%d (topic: %s)",
-                MQTT_BROKER, MQTT_PORT, MQTT_SUBSCRIBE_TOPIC,
-            )
-        except Exception as e:
-            self.logger.error("MQTT connection failed: %s", e)
-            self._mqtt_client = None
+        # connect_async: paho's loop retries until the broker is up, e.g. after a host reboot.
+        self._mqtt_client.connect_async(MQTT_BROKER, MQTT_PORT, keepalive=60)
+        self._mqtt_client.loop_start()
+        self.logger.info(
+            "MQTT outbound bridge connecting to %s:%d (topic: %s)",
+            MQTT_BROKER, MQTT_PORT, MQTT_SUBSCRIBE_TOPIC,
+        )
 
     def _mqtt_on_connect(self, client, userdata, flags, rc, properties=None):
         self._mqtt_connected = True
