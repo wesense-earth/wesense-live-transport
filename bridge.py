@@ -40,8 +40,7 @@ from wesense_ingester import (
 )
 from wesense_ingester.clickhouse.writer import ClickHouseConfig
 from wesense_ingester.pipeline import (
-    CANONICAL_FIELDS,
-    CURRENT_CANONICAL_VERSION,
+    NEWEST_CANONICAL_VERSION,
     build_canonical,
     canonical_to_json,
 )
@@ -93,6 +92,7 @@ BRIDGE_COLUMNS = [
     "data_license",
     "signing_payload_version",
     "public_key",
+    "firmware_version",
 ]
 
 
@@ -425,7 +425,7 @@ class ZenohBridge:
         # byte-identical archive for it. See data-integrity.md §"How Version
         # Skew Is Handled: Forward Rejection".
         incoming_version = int(reading_dict.get("signing_payload_version") or 1)
-        if incoming_version > CURRENT_CANONICAL_VERSION:
+        if incoming_version > NEWEST_CANONICAL_VERSION:
             self.stats.setdefault("rejected_newer_version", 0)
             self.stats["rejected_newer_version"] += 1
             # Rate-limit: log first occurrence per session per version
@@ -438,7 +438,7 @@ class ZenohBridge:
                     "accept and archive newer data.",
                     incoming_version,
                     reading_dict.get("ingester_id", "?"),
-                    CURRENT_CANONICAL_VERSION,
+                    NEWEST_CANONICAL_VERSION,
                 )
             return  # do not write to ClickHouse, do not archive
 
@@ -523,6 +523,7 @@ class ZenohBridge:
             reading_dict.get("data_license") or "CC-BY-4.0",
             int(reading_dict.get("signing_payload_version") or 1),
             public_key_b64,
+            reading_dict.get("firmware_version") or "",
         )
         self.ch_writer.add(row)
         self.stats["written"] += 1
