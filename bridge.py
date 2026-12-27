@@ -43,6 +43,7 @@ from wesense_ingester.pipeline import (
     NEWEST_CANONICAL_VERSION,
     build_canonical,
     canonical_to_json,
+    canonical_version_of,
 )
 from wesense_ingester.proto.signed_reading_pb2 import SignedReading
 from wesense_ingester.signing.keys import IngesterKeyManager, KeyConfig
@@ -424,20 +425,19 @@ class ZenohBridge:
         # guarantees that every station which ACCEPTS a reading produces a
         # byte-identical archive for it. See data-integrity.md §"How Version
         # Skew Is Handled: Forward Rejection".
-        incoming_version = int(reading_dict.get("signing_payload_version") or 1)
-        if incoming_version > NEWEST_CANONICAL_VERSION:
+        # A signed reading tells its version by its fields; an unsigned one has nothing to verify
+        incoming_version = canonical_version_of(reading_dict) if signed_reading else 1
+        if incoming_version is None:
             self.stats.setdefault("rejected_newer_version", 0)
             self.stats["rejected_newer_version"] += 1
-            # Rate-limit: log first occurrence per session per version
-            seen_key = f"_warned_newer_v{incoming_version}"
-            if not getattr(self, seen_key, False):
-                setattr(self, seen_key, True)
+            # Log the first occurrence per session
+            if not getattr(self, "_warned_newer", False):
+                self._warned_newer = True
                 self.logger.warning(
-                    "REJECTING readings with signing_payload_version=%d from ingester %s — "
-                    "this station only supports up to v%d. Upgrade this station to "
-                    "accept and archive newer data.",
-                    incoming_version,
-                    reading_dict.get("ingester_id", "?"),
+                    "REJECTING readings from ingester %s: they are signed with a version this "
+                    "station does not know (it knows up to v%d). Upgrade the station to accept "
+                    "and archive them.",
+                    signed_reading.ingester_id,
                     NEWEST_CANONICAL_VERSION,
                 )
             return  # do not write to ClickHouse, do not archive
@@ -521,7 +521,7 @@ class ZenohBridge:
             key_version,
             "p2p",
             reading_dict.get("data_license") or "CC-BY-4.0",
-            int(reading_dict.get("signing_payload_version") or 1),
+            incoming_version,
             public_key_b64,
             reading_dict.get("firmware_version") or "",
         )
